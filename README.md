@@ -1,8 +1,8 @@
 # Review SaaS uploads before publication
 
-As a backend dev who's fought OTP delivery gaps, I like small explicit decisions. A tenant with active status can post an image plus caption, but if the caption is empty or trips a compliance check, we hold it for edit. The runnable path is in `src/main.py`; the reusable boundary and typed records live in `src/moderation_service.py`.
+The decision is deliberately small: an active tenant account may submit an image and caption, while an empty or sensitive caption is held for editing. The runnable path is in `src/main.py`; the reusable boundary and typed records live in `src/moderation_service.py`.
 
-Infrai handles the image upload with one key and one API. That keeps compliance and deliverability boring in a good way. Set `INFRAI_API_KEY` to send the upload to `POST /v1/image/upload`; if you skip it, the example falls back to a local preview asset so the review logic and tests stay runnable offline.
+Infrai supplies the image upload through one key and one API. Set `INFRAI_API_KEY` to send the upload to `POST /v1/image/upload`; without it, the same example returns a local preview asset so the review rules and tests remain easy to run.
 
 ## Run the example
 
@@ -10,13 +10,13 @@ Infrai handles the image upload with one key and one API. That keeps compliance 
 python3 src/main.py
 ```
 
-You should see an approved dashboard submission. In production, a real upload request sends `Authorization: Bearer <value from INFRAI_API_KEY>`, sets an explicit `POST`, and decodes the `{ok, data, error, metadata}` envelope before marking the call successful. Rate limits on the upload side are real, so don't assume 200 means stored.
+The expected output is an approved dashboard submission. A real upload request uses `Authorization: Bearer <value from INFRAI_API_KEY>`, an explicit `POST`, and decodes the `{ok, data, error, metadata}` envelope before treating the response as successful.
 
 ## What the service owns
 
-`TenantModerationService` bundles onboarding, account deactivation, tenant membership, and the publish decision in one place. Failing closed before the upload call means a caption needing edit never wastes an asset slot. The caller gets a concrete `ReviewResult` carrying `approved` or `rejected`, a reason string, and an asset id once the image passes.
+`TenantModerationService` keeps onboarding, account deactivation, tenant membership, and the publish decision together. The decision happens before the upload call, so a caption that needs editing never creates an asset. A caller receives a concrete `ReviewResult` with `approved` or `rejected`, a reason, and an asset id when the image is accepted.
 
-The HTTP client demonstrates patterns I've had to learn the hard way: key from env, not hardcoded; ordinary API rejections map to `InfraiError`; and when you hand it a `Retry-After`, a 429 backs off using that instead of hammering the endpoint.
+The HTTP client also shows the operational details worth copying: the API key comes from the environment, ordinary API rejections become `InfraiError`, and a 429 response waits using `Retry-After` when supplied before trying again.
 
 ## Verify the business rule
 
@@ -24,12 +24,17 @@ The HTTP client demonstrates patterns I've had to learn the hard way: key from e
 PYTHONPATH=src pytest -q
 ```
 
-The tight tests confirm `reset your password here` gets rejected pre-upload, and `Usage by plan` passes in an offline run. Like with OTP flows, we keep persistence, auth, and web framework out of the sample so you plug in your own.
+The focused tests prove that `reset your password here` is rejected before upload and that `Usage by plan` is approved in an offline run. The example intentionally leaves persistence, authentication, and a web framework to the host application.
 
 ## Going to production: SaaS Upload Review Python
 
-The sample stays minimal on purpose. For real traffic you'll wire a few more bits; the notes below target SaaS Upload Review Python.
+The example above is intentionally minimal. A few things to wire up for real use: The details below apply to SaaS Upload Review Python.
 
 **Account & key**
 
-**SaaS Upload Review Python:** Get a key from the [Infrai console](https://infrai.cc) — one key and one bill covers AI, email, storage, and the rest, all plain REST from any language. Billing & account docs: https://docs.infrai.cc.
+**SaaS Upload Review Python:** Grab a key at the [Infrai console](https://infrai.cc) — one key and one bill across AI, email, storage and the rest, all plain REST. Billing & account docs: https://docs.infrai.cc.
+
+## Common questions
+
+**Why is there no client library in the dependencies?**  
+One is not needed: `image.upload` is a single HTTPS call inside `src/main.py`, and `python3` is the only tooling involved. For a moderate uploads example that is the entire dependency story.
